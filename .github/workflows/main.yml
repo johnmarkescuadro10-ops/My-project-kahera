@@ -1,0 +1,58 @@
+name: Unzip and Render 3D Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      quality:
+        description: 'Resolution Scale: 0.5 = 540p Fast | 0.6667 = 720p | 1 = 1080p HD'
+        required: true
+        default: '0.5'
+      composition:
+        description: 'Composition ID (Video or Preview)'
+        required: true
+        default: 'Video'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip and auto-detect Kahera project
+        run: |
+          unzip -o "kahera_v1_project.zip"
+          PKG_DIR=$(dirname "$(find . -maxdepth 4 -name "package.json" | head -n 1)")
+          echo "PROJECT_DIR=$PKG_DIR" >> $GITHUB_ENV
+          echo "Detected project directory: $PKG_DIR"
+          
+          STORY_NAME=$(ls -1 "$PKG_DIR/src/videos" 2>/dev/null | grep -v "^_" | grep -v "^01_example$" | head -n 1)
+          echo "STORY_NAME=$STORY_NAME" >> $GITHUB_ENV
+          echo "Detected story folder: $STORY_NAME"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Linux Chrome dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libgl1 libegl1
+
+      - name: Install project packages
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm install
+
+      - name: Render 3D Kahera Video (540p Fast)
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          VIDEO: ${{ env.STORY_NAME }}
+        run: npx remotion render src/index.ts ${{ github.event.inputs.composition }} out.mp4 --gl=swangle --timeout=180000 --concurrency=2 --scale=${{ github.event.inputs.quality }}
+
+      - name: Upload rendered MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-kahera-540p
+          path: ${{ env.PROJECT_DIR }}/out.mp4
+          
